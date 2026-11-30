@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createCase, uploadFile, getCasesByStudent, sendVerificationCode, verifyOTP, getTechnicians, updateCaseStudentNotes, updateUserProfile, updateCaseFullDetails, getCaseLogs } from '../services/bkndService';
 import { Upload, CheckCircle, AlertTriangle, FileText, Calendar, MessageCircle, UserIcon, Edit } from './Icons';
 import { User, Evidence, BullyingCase, CaseLog } from '../types';
@@ -8,6 +8,12 @@ import { useLanguage } from '../hooks/useLanguage';
 interface Props {
   user: User;
 }
+
+// Use the user's local date, not UTC (which can change the day near midnight).
+const localToday = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().split('T')[0];
+};
 
 const StudentDashboard: React.FC<Props> = ({ user }) => {
   const { t } = useLanguage();
@@ -21,6 +27,9 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
   const [evidenceFiles, setEvidenceFiles] = useState<Evidence[]>([]);
   const [verificationStep, setVerificationStep] = useState<'form' | 'code'>('form');
   const [userEnteredCode, setUserEnteredCode] = useState('');
+  const [formError, setFormError] = useState('');
+  const [formNotice, setFormNotice] = useState('');
+  const otpInputRef = useRef<HTMLInputElement>(null);
 
   // State for History
   const [myCases, setMyCases] = useState<BullyingCase[]>([]);
@@ -48,12 +57,18 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
 
   const [formData, setFormData] = useState({
     description: '',
-    dateOfIncident: new Date().toISOString().split('T')[0],
+    dateOfIncident: localToday(),
     location: '',
     involvedPeople: '',
     contactEmail: user.email || '',
-    contactPhone: ''
+    contactPhone: user.phone || ''
   });
+
+  useEffect(() => {
+    if (verificationStep === 'code' && activeTab === 'new') {
+      otpInputRef.current?.focus();
+    }
+  }, [verificationStep, activeTab]);
 
   // Fetch Cases when History tab is active
   useEffect(() => {
@@ -140,10 +155,12 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
     if (e.target.files && e.target.files.length > 0) {
       const filesArray = Array.from(e.target.files);
       if (evidenceFiles.length + filesArray.length > 3) { 
-          alert("Máximo 3 archivos permitidos."); 
+          setFormError(t('reportTooManyFiles'));
+          e.target.value = '';
           return; 
       }
       
+      setFormError('');
       setUploading(true);
       try {
         const processedFiles = await Promise.all(
@@ -161,8 +178,8 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
         
         const uploaded = await Promise.all(processedFiles.map(f => uploadFile(f)));
         setEvidenceFiles(prev => [...prev, ...uploaded]);
-      } catch (error: any) { 
-          alert(error.message || "Error al procesar los archivos."); 
+      } catch (error: any) {
+          setFormError(error.message || t('reportErrorFiles'));
       } finally { 
           setUploading(false); 
           e.target.value = ''; 
@@ -172,23 +189,51 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
 
   const initiateVerification = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.description || !formData.location || !formData.contactEmail || !formData.contactPhone) {
-        alert("Rellena los campos obligatorios."); return;
+    setFormError('');
+    setFormNotice('');
+    if (!formData.description.trim() || !formData.location.trim() || !formData.contactEmail.trim() || !formData.contactPhone.trim()) {
+        setFormError(t('reportErrorRequired')); return;
     }
     setLoading(true);
     try {
       const sent = await sendVerificationCode(formData.contactEmail);
       if (sent) setVerificationStep('code');
-      else alert("Error al enviar código. Revisa tu email.");
-    } catch (error) { alert("Error de conexión."); } finally { setLoading(false); }
+      else setFormError(t('reportErrorSendCode'));
+    } catch (error) { setFormError(t('reportErrorConnection')); } finally { setLoading(false); }
+  };
+
+  const resendVerification = async () => {
+    if (loading) return;
+    setLoading(true);
+    setFormError('');
+    setFormNotice('');
+    try {
+      const sent = await sendVerificationCode(formData.contactEmail);
+      if (sent) {
+        setUserEnteredCode('');
+        setFormNotice(t('reportCodeResent'));
+        otpInputRef.current?.focus();
+      }
+      else setFormError(t('reportErrorSendCode'));
+    } catch (error) {
+      setFormError(t('reportErrorConnection'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+    setFormNotice('');
+    if (!/^\d{6}$/.test(userEnteredCode)) {
+      setFormError(t('reportErrorCodeLength'));
+      return;
+    }
     setLoading(true);
     try {
       const isValid = await verifyOTP(formData.contactEmail, userEnteredCode);
-      if (!isValid) { alert("Código incorrecto."); setLoading(false); return; }
+      if (!isValid) { setFormError(t('reportErrorVerify')); return; }
       await createCase({
         studentId: user.id,
         description: formData.description,
@@ -203,7 +248,7 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
       setVerificationStep('form');
       setUserEnteredCode('');
       window.scrollTo(0, 0);
-    } catch (error) { alert("Hubo un error al enviar el reporte."); } finally { setLoading(false); }
+    } catch (error) { setFormError(t('reportErrorSubmit')); } finally { setLoading(false); }
   };
 
   // --- CASE EDITING & NOTES ---
@@ -287,7 +332,7 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
         <button 
           onClick={() => {
             setSuccess(false);
-            setFormData({ description: '', dateOfIncident: new Date().toISOString().split('T')[0], location: '', involvedPeople: '', contactEmail: user.email || '', contactPhone: '' });
+            setFormData({ description: '', dateOfIncident: localToday(), location: '', involvedPeople: '', contactEmail: user.email || '', contactPhone: user.phone || '' });
             setEvidenceFiles([]);
             setActiveTab('history');
           }}
@@ -302,10 +347,10 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
   return (
     <div className="max-w-3xl mx-auto">
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 mb-6 overflow-x-auto tabs-nav">
-        <button onClick={() => { setActiveTab('new'); setSelectedCase(null); }} className={`py-2 px-4 whitespace-nowrap font-medium text-sm focus:outline-none ${activeTab === 'new' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-500 hover:text-gray-700'}`}>{t('newReport')}</button>
-        <button onClick={() => setActiveTab('history')} className={`py-2 px-4 whitespace-nowrap font-medium text-sm focus:outline-none ${activeTab === 'history' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-500 hover:text-gray-700'}`}>{t('myReports')}</button>
-        <button onClick={() => { setActiveTab('profile'); setSelectedCase(null); }} className={`py-2 px-4 whitespace-nowrap font-medium text-sm focus:outline-none ${activeTab === 'profile' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-500 hover:text-gray-700'}`}>{t('myProfile')}</button>
+      <div className="flex border-b border-gray-200 mb-6 overflow-x-auto tabs-nav" aria-label={t('studentSections')}>
+        <button type="button" aria-pressed={activeTab === 'new'} onClick={() => { setActiveTab('new'); setSelectedCase(null); }} className={`py-3 px-4 whitespace-nowrap font-medium text-sm focus-visible:ring-2 focus-visible:ring-brand-500 ${activeTab === 'new' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-600 hover:text-gray-800'}`}>{t('newReport')}</button>
+        <button type="button" aria-pressed={activeTab === 'history'} onClick={() => setActiveTab('history')} className={`py-3 px-4 whitespace-nowrap font-medium text-sm focus-visible:ring-2 focus-visible:ring-brand-500 ${activeTab === 'history' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-600 hover:text-gray-800'}`}>{t('myReports')}</button>
+        <button type="button" aria-pressed={activeTab === 'profile'} onClick={() => { setActiveTab('profile'); setSelectedCase(null); }} className={`py-3 px-4 whitespace-nowrap font-medium text-sm focus-visible:ring-2 focus-visible:ring-brand-500 ${activeTab === 'profile' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-600 hover:text-gray-800'}`}>{t('myProfile')}</button>
       </div>
 
       {activeTab === 'profile' && (
@@ -343,49 +388,72 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
 
       {activeTab === 'new' && (
           <>
-            <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-6 rounded-r-lg">
-                <div className="flex">
-                <div className="flex-shrink-0"><AlertTriangle className="h-5 w-5 text-yellow-400" /></div>
-                <div className="ml-3"><p className="text-sm text-yellow-700">Tu reporte es seguro y confidencial.</p></div>
+            <div className="grid grid-cols-2 gap-2 mb-5" aria-label={t('reportStepDetails') + ', ' + t('reportStepVerify')}>
+                <div className={`rounded-lg px-3 py-3 text-sm font-semibold border ${verificationStep === 'form' ? 'bg-brand-50 border-brand-500 text-brand-900' : 'bg-green-50 border-green-200 text-green-800'}`} aria-current={verificationStep === 'form' ? 'step' : undefined}>
+                    {verificationStep === 'form' ? '● ' : '✓ '}{t('reportStepDetails')}
+                </div>
+                <div className={`rounded-lg px-3 py-3 text-sm font-semibold border ${verificationStep === 'code' ? 'bg-brand-50 border-brand-500 text-brand-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`} aria-current={verificationStep === 'code' ? 'step' : undefined}>
+                    {verificationStep === 'code' ? '● ' : '○ '}{t('reportStepVerify')}
+                </div>
+            </div>
+            <div className="bg-amber-50 border-l-4 border-amber-400 p-4 mb-6 rounded-r-lg flex items-start gap-3">
+                <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-sm text-amber-950">
+                    <p className="font-semibold">{t('reportPrivacyNote')}</p>
+                    <p>{t('reportEmailPurpose')}</p>
                 </div>
             </div>
 
             <div className="bg-white rounded-xl shadow-md overflow-hidden">
                 <div className="bg-brand-600 px-6 py-4"><h2 className="text-xl font-bold text-white">{t('incidentDetails')}</h2></div>
+                {formError && <div role="alert" className="mx-6 mt-5 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800 flex items-start gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />{formError}</div>}
+                {formNotice && <div role="status" className="mx-6 mt-5 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-800">{formNotice}</div>}
                 
                 {verificationStep === 'form' ? (
                     <form onSubmit={initiateVerification} className="p-6 space-y-6">
+                    <p className="text-sm text-gray-600">{t('reportRequiredHelp')}</p>
                     <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('whatHappened')} *</label>
-                        <textarea required rows={4} className="w-full border rounded-lg p-3 outline-none focus:ring-2 focus:ring-brand-500" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})}/>
+                        <label htmlFor="report-description" className="block text-sm font-medium text-gray-700 mb-1">{t('whatHappened')} *</label>
+                        <textarea id="report-description" required rows={4} className="w-full border rounded-lg p-3 outline-none focus:ring-2 focus:ring-brand-500" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})}/>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('date')} *</label><input type="date" required className="w-full border rounded-lg p-3 outline-none" value={formData.dateOfIncident} onChange={e => setFormData({...formData, dateOfIncident: e.target.value})}/></div>
-                        <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('location')} *</label><input type="text" required className="w-full border rounded-lg p-3 outline-none" value={formData.location} onChange={e => setFormData({...formData, location: e.target.value})}/></div>
+                        <div><label htmlFor="report-date" className="block text-sm font-medium text-gray-700 mb-1">{t('date')} *</label><input id="report-date" type="date" required className="w-full border rounded-lg p-3 outline-none" value={formData.dateOfIncident} onChange={e => setFormData({...formData, dateOfIncident: e.target.value})}/></div>
+                        <div><label htmlFor="report-location" className="block text-sm font-medium text-gray-700 mb-1">{t('location')} *</label><input id="report-location" type="text" required className="w-full border rounded-lg p-3 outline-none" value={formData.location} onChange={e => setFormData({...formData, location: e.target.value})}/></div>
                     </div>
                     <div className="bg-gray-50 p-4 rounded-lg border border-gray-100">
                         <h3 className="text-sm font-bold text-gray-700 mb-3">{t('contactPrivate')}</h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div><label className="block text-xs font-medium text-gray-500 mb-1">{t('email')} *</label><input type="email" required className="w-full border rounded-lg p-2 text-sm" value={formData.contactEmail} onChange={e => setFormData({...formData, contactEmail: e.target.value})}/></div>
-                            <div><label className="block text-xs font-medium text-gray-500 mb-1">{t('phone')} *</label><input type="tel" required className="w-full border rounded-lg p-2 text-sm" value={formData.contactPhone} onChange={e => setFormData({...formData, contactPhone: e.target.value})}/></div>
+                            <div><label htmlFor="report-email" className="block text-xs font-medium text-gray-500 mb-1">{t('email')} *</label><input id="report-email" type="email" autoComplete="email" required className="w-full border rounded-lg p-2 text-sm" value={formData.contactEmail} onChange={e => setFormData({...formData, contactEmail: e.target.value})}/></div>
+                            <div><label htmlFor="report-phone" className="block text-xs font-medium text-gray-500 mb-1">{t('phone')} *</label><input id="report-phone" type="tel" autoComplete="tel" required className="w-full border rounded-lg p-2 text-sm" value={formData.contactPhone} onChange={e => setFormData({...formData, contactPhone: e.target.value})}/></div>
                         </div>
                     </div>
-                    <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('involved')}</label><input type="text" className="w-full border rounded-lg p-3 outline-none" value={formData.involvedPeople} onChange={e => setFormData({...formData, involvedPeople: e.target.value})}/></div>
+                    <div><label htmlFor="report-involved" className="block text-sm font-medium text-gray-700 mb-1">{t('involved')}</label><input id="report-involved" type="text" className="w-full border rounded-lg p-3 outline-none" value={formData.involvedPeople} onChange={e => setFormData({...formData, involvedPeople: e.target.value})}/></div>
                     <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">{t('evidence')}</label>
-                        <div className={`border-2 border-dashed rounded-lg p-6 flex flex-col items-center justify-center cursor-pointer relative ${uploading ? 'bg-gray-100' : 'bg-gray-50 hover:bg-gray-100'}`}>
-                        {uploading ? <p className="text-sm text-brand-600 font-medium italic">Procesando y optimizando archivos...</p> : <><input type="file" multiple accept="image/*,.pdf" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onChange={handleFileChange} /><Upload className="w-8 h-8 text-gray-400 mb-2" /><p className="text-sm text-gray-500">{t('uploadHint')}</p></>}
-                        </div>
-                        {evidenceFiles.length > 0 && <div className="mt-4 grid grid-cols-4 gap-2">{evidenceFiles.map((file, idx) => <div key={idx} className="bg-gray-100 border p-2 rounded text-xs truncate">{file.fileName}</div>)}</div>}
+                        <p className="block text-sm font-medium text-gray-700 mb-2">{t('evidence')} ({evidenceFiles.length}/3)</p>
+                        <p id="report-evidence-help" className="text-xs text-gray-600 mb-2">{t('reportFilesHelp')}</p>
+                        <input id="report-evidence" type="file" multiple accept="image/*,.pdf,application/pdf" className="sr-only peer" aria-describedby="report-evidence-help" disabled={uploading || evidenceFiles.length >= 3} onChange={handleFileChange} />
+                        <label htmlFor="report-evidence" className={`border-2 border-dashed rounded-lg p-6 flex flex-col items-center justify-center text-center transition peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500 peer-focus-visible:ring-offset-2 ${uploading || evidenceFiles.length >= 3 ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : 'bg-gray-50 hover:bg-gray-100 cursor-pointer'}`}>
+                            <Upload className="w-8 h-8 text-gray-500 mb-2" />
+                            <span className="text-sm font-medium text-gray-700">{uploading ? t('reportUploading') : t('uploadHint')}</span>
+                        </label>
+                        {evidenceFiles.length > 0 && <ul className="mt-4 space-y-2" aria-label={t('evidence')}>{evidenceFiles.map((file, idx) => <li key={`${file.id}-${idx}`} title={file.fileName} className="flex items-center gap-2 bg-gray-50 border p-2 rounded-lg text-sm text-gray-700"><FileText className="w-4 h-4 shrink-0" /><span className="break-all">{file.fileName}</span></li>)}</ul>}
                     </div>
-                    <div className="pt-4"><button type="submit" disabled={loading || uploading} className="w-full py-3 px-4 rounded-lg text-white font-medium bg-brand-600 hover:bg-brand-700 disabled:opacity-50">{loading ? 'Procesando...' : 'Continuar a Verificación'}</button></div>
+                    <div className="pt-4"><button type="submit" disabled={loading || uploading} className="w-full py-3 px-4 rounded-lg text-white font-medium bg-brand-600 hover:bg-brand-700 disabled:opacity-50">{loading ? t('reportProcessing') : t('reportContinue')}</button></div>
                     </form>
                 ) : (
-                    <form onSubmit={handleFinalSubmit} className="p-8 text-center space-y-6">
+                    <form onSubmit={handleFinalSubmit} className="p-6 sm:p-8 text-center space-y-5">
                         <h3 className="text-xl font-bold">{t('verifyStep')}</h3>
-                        <p className="text-gray-500">{t('verifySent')} {formData.contactEmail}</p>
-                        <input type="text" placeholder="000000" className="w-48 text-center text-2xl tracking-widest border-2 rounded-lg p-2 outline-none" maxLength={6} value={userEnteredCode} onChange={(e) => setUserEnteredCode(e.target.value)}/>
-                        <div className="flex space-x-3 justify-center"><button type="button" onClick={() => setVerificationStep('form')} className="px-6 py-2 border rounded-lg">Volver</button><button type="submit" disabled={loading} className="px-6 py-2 bg-brand-600 text-white rounded-lg">{t('verifyBtn')}</button></div>
+                        <p className="text-gray-700">{t('verifySent')} <strong className="break-all">{formData.contactEmail}</strong></p>
+                        <p id="report-code-help" className="text-sm text-gray-600">{t('reportVerifyHelp')}</p>
+                        <label htmlFor="report-code" className="sr-only">{t('verifyStep')}</label>
+                        <input ref={otpInputRef} id="report-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" aria-describedby="report-code-help" placeholder="000000" className="w-48 max-w-full text-center text-2xl tracking-widest border-2 rounded-lg p-3 focus:border-brand-600 focus:ring-2 focus:ring-brand-500 outline-none" maxLength={6} required value={userEnteredCode} onChange={(e) => { setFormError(''); setUserEnteredCode(e.target.value.replace(/\D/g, '').slice(0, 6)); }}/>
+                        <div>
+                            <button type="button" disabled={loading} onClick={resendVerification} className="text-sm font-medium text-brand-700 underline hover:text-brand-900 disabled:opacity-50">{t('reportResendCode')}</button>
+                        </div>
+                        <div className="flex flex-col-reverse sm:flex-row gap-3 justify-center">
+                            <button type="button" disabled={loading} onClick={() => { setFormError(''); setFormNotice(''); setVerificationStep('form'); }} className="px-6 py-3 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-50">{t('reportBackToDetails')}</button>
+                            <button type="submit" disabled={loading || !/^\d{6}$/.test(userEnteredCode)} className="px-6 py-3 bg-brand-600 text-white rounded-lg font-medium hover:bg-brand-700 disabled:opacity-50">{loading ? t('reportProcessing') : t('sendReport')}</button>
+                        </div>
                     </form>
                 )}
             </div>
@@ -402,7 +470,7 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
                     </div>
                   ) : (
                     myCases.map(c => (
-                        <div key={c.id} onClick={() => { setSelectedCase(c); setIsEditingCase(false); }} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 cursor-pointer hover:shadow-md transition flex flex-col md:flex-row justify-between md:items-center gap-4">
+                        <button type="button" key={c.id} onClick={() => { setSelectedCase(c); setIsEditingCase(false); }} className="w-full text-left bg-white p-4 rounded-xl shadow-sm border border-gray-100 cursor-pointer hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand-500 transition flex flex-col md:flex-row justify-between md:items-center gap-4">
                             <div>
                                 <div className="flex items-center space-x-2 mb-1">
                                     <span className={`px-2 py-0.5 rounded text-xs uppercase font-bold ${c.status === 'resuelto' ? 'bg-green-100 text-green-700' : c.status === 'revision' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-700'}`}>{t(`status_${c.status}` as any)}</span>
@@ -411,7 +479,7 @@ const StudentDashboard: React.FC<Props> = ({ user }) => {
                                 <p className="font-medium text-gray-800 line-clamp-1">{c.description}</p>
                             </div>
                             <div className="text-sm text-brand-600 font-medium">Ver Detalles &rarr;</div>
-                        </div>
+                        </button>
                     ))
                   )
               ) : (
