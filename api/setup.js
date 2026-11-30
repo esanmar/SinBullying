@@ -1,7 +1,12 @@
 import { sql } from '@vercel/postgres';
+import { ensureSecurityTables, ensureEvidenceTable, requireSession, verifyRequestOrigin } from '../lib/security.js';
 
 export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (!verifyRequestOrigin(req, res)) return;
   try {
+    const user = await requireSession(req, res, ['admin']);
+    if (!user) return;
     // 1. Tabla de Usuarios
     await sql`
       CREATE TABLE IF NOT EXISTS users (
@@ -79,8 +84,14 @@ export default async function handler(req, res) {
       );
     `;
 
+    await ensureSecurityTables();
+    await ensureEvidenceTable();
+    await sql`ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS session_hash TEXT`;
+    await sql`ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0`;
+
     return res.status(200).json({ message: 'Base de datos actualizada con tabla de logs.' });
   } catch (error) {
-    return res.status(500).json({ error: error.message });
+    console.error('Setup error:', error);
+    return res.status(500).json({ error: 'Error interno de inicialización.' });
   }
 }

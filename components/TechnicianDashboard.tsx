@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import ReactQuill from 'react-quill';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { getCases, updateCaseStatus, assignCaseToTechnician, updateCaseFullDetails, getCaseLogs } from '../services/bkndService';
 import { BullyingCase, CaseStatus, User, CaseLog } from '../types';
 import { FileText, Calendar, AlertTriangle, UserIcon, Briefcase, Edit } from './Icons';
+
+const ActionEditor = lazy(() => import('./ActionEditor'));
 
 // Definir helper para llamada API directa de actualización de acciones
 const updateTechnicianActions = async (id: string, content: string) => {
@@ -161,28 +162,17 @@ const TechnicianDashboard: React.FC<Props> = ({ user }) => {
     available: unassignedCases.length
   };
 
-  const modules = {
-    toolbar: [
-      ['bold', 'italic', 'underline'],
-      [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-      ['clean']
-    ],
-  };
-
   return (
     <div className="space-y-6">
       
       {/* Technician Header & Stats */}
       <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
         <h2 className="text-xl font-bold text-gray-800 mb-4">Panel del Técnico</h2>
-        <div className="grid grid-cols-3 gap-4">
+        <p className="text-sm text-gray-600 mb-4">Por privacidad, sólo puedes consultar los casos que te ha asignado el administrador.</p>
+        <div className="grid grid-cols-2 gap-4">
             <div className="text-center p-3 bg-blue-50 rounded-lg cursor-pointer hover:bg-blue-100 transition" onClick={() => setViewMode('mine')}>
                 <span className="block text-2xl font-bold text-blue-600">{stats.totalAssigned}</span>
                 <span className="text-xs text-blue-500 uppercase font-semibold">Mis Casos</span>
-            </div>
-            <div className="text-center p-3 bg-gray-50 rounded-lg cursor-pointer hover:bg-gray-100 transition" onClick={() => setViewMode('unassigned')}>
-                <span className="block text-2xl font-bold text-gray-600">{stats.available}</span>
-                <span className="text-xs text-gray-500 uppercase font-semibold">Disponibles</span>
             </div>
             <div className="text-center p-3 bg-green-50 rounded-lg">
                 <span className="block text-2xl font-bold text-green-600">{myCases.filter(c => c.status === 'resuelto').length}</span>
@@ -197,12 +187,6 @@ const TechnicianDashboard: React.FC<Props> = ({ user }) => {
             className={`px-4 py-2 font-medium text-sm flex items-center space-x-2 outline-none ${viewMode === 'mine' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-500 hover:text-gray-700'}`}
           >
               <UserIcon className="w-4 h-4"/> <span>Mis Casos</span>
-          </button>
-          <button 
-            onClick={() => { setViewMode('unassigned'); setSelectedCase(null); }}
-            className={`px-4 py-2 font-medium text-sm flex items-center space-x-2 outline-none ${viewMode === 'unassigned' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-gray-500 hover:text-gray-700'}`}
-          >
-              <Briefcase className="w-4 h-4"/> <span>Bolsa de Casos ({stats.available})</span>
           </button>
       </div>
 
@@ -429,13 +413,9 @@ const TechnicianDashboard: React.FC<Props> = ({ user }) => {
                             
                             {viewMode === 'mine' ? (
                                 <div className="bg-white">
-                                    <ReactQuill 
-                                        theme="snow"
-                                        value={actionsContent}
-                                        onChange={setActionsContent}
-                                        modules={modules}
-                                        className="h-40 mb-10" 
-                                    />
+                                    <Suspense fallback={<p className="p-3 text-sm text-gray-500">Cargando editor...</p>}>
+                                        <ActionEditor value={actionsContent} onChange={setActionsContent} />
+                                    </Suspense>
                                     <p className="text-xs text-gray-400 mt-2">Registra aquí las llamadas, reuniones o medidas disciplinarias tomadas.</p>
                                 </div>
                             ) : (
