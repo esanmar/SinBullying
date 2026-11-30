@@ -1,11 +1,10 @@
 import { BullyingCase, User, Role, CaseStatus, Evidence, CaseLog } from '../types';
 
-const CURRENT_USER_KEY = 'sinbullying_current_user';
-
 // Helpers para llamadas API
 const api = async (endpoint: string, method: string = 'GET', body?: any) => {
     const options: RequestInit = {
         method,
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
     };
     if (body) options.body = JSON.stringify(body);
@@ -29,7 +28,6 @@ export const login = async (email: string, role: Role, password?: string): Promi
 
   try {
     const user = await api('auth', 'POST', { email, role, password });
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
     return user;
   } catch (e: any) {
     throw new Error(e.message || "Error de autenticación");
@@ -41,13 +39,7 @@ export const registerUser = async (data: any): Promise<User> => {
 };
 
 export const updateUserProfile = async (id: string, data: Partial<User> & { password?: string }): Promise<User> => {
-    const updatedUser = await api('users', 'PUT', { id, ...data });
-    // Actualizar sesión local si es el usuario actual
-    const current = getCurrentUser();
-    if (current && current.id === id) {
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
-    }
-    return updatedUser;
+    return api('users', 'PUT', { id, ...data });
 };
 
 export const requestPasswordReset = async (email: string): Promise<void> => {
@@ -59,12 +51,12 @@ export const resetPassword = async (email: string, token: string, newPassword: s
 };
 
 export const logout = async (): Promise<void> => {
-  localStorage.removeItem(CURRENT_USER_KEY);
+  await api('session', 'DELETE');
 };
 
-export const getCurrentUser = (): User | null => {
-  const stored = localStorage.getItem(CURRENT_USER_KEY);
-  return stored ? JSON.parse(stored) : null;
+export const getCurrentUser = async (): Promise<User | null> => {
+  try { return await api('session'); }
+  catch { return null; }
 };
 
 // Admin Functions
@@ -89,50 +81,27 @@ export const getTechnicians = async (): Promise<User[]> => {
 // ==========================================
 
 export const uploadFile = async (file: File): Promise<Evidence> => {
-    const response = await fetch(`/api/upload?filename=${file.name}`, {
+    const response = await fetch(`/api/upload?filename=${encodeURIComponent(file.name)}`, {
         method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
         body: file,
     });
 
     if (!response.ok) throw new Error('Error subiendo archivo');
-    const blob = await response.json();
-
-    return {
-        id: blob.url,
-        fileName: file.name,
-        fileType: file.type,
-        url: blob.url
-    };
+    return response.json();
 };
 
 export const createCase = async (data: Omit<BullyingCase, 'id' | 'status' | 'createdAt' | 'updatedAt'>): Promise<BullyingCase> => {
-    const newCase = await api('cases', 'POST', data);
-    
-    // Notificación al admin y a todos los técnicos
-    try {
-        await api('email', 'POST', {
-            type: 'new_case',
-            data: {
-                location: data.location,
-                description: data.description,
-                date: data.dateOfIncident,
-                url: window.location.origin
-            }
-        });
-    } catch (e) {
-        console.warn("No se pudo enviar notificación por email:", e);
-    }
-
-    return newCase;
+    return api('cases', 'POST', data);
 };
 
 export const getCases = async (): Promise<BullyingCase[]> => {
     return api('cases');
 };
 
-export const getCasesByStudent = async (studentId: string): Promise<BullyingCase[]> => {
-    const all = await api('cases');
-    return all.filter((c: BullyingCase) => c.studentId === studentId);
+export const getCasesByStudent = async (_studentId: string): Promise<BullyingCase[]> => {
+    return api('cases');
 };
 
 export const getCasesByTechnician = async (technicianId: string): Promise<BullyingCase[]> => {

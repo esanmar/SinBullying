@@ -1,6 +1,6 @@
 # 🛡️ Plataforma de Reporte de Bullying (SinBullying)
 
-**SinBullying** es una plataforma web integral, segura y de código abierto diseñada para que centros educativos gestionen incidencias de acoso escolar. Facilita la comunicación entre estudiantes y el equipo de orientación, garantizando la privacidad y la trazabilidad de cada caso.
+**SinBullying** es una plataforma web de código abierto para que centros educativos gestionen incidencias de acoso escolar. Facilita la comunicación entre estudiantes y orientación y requiere configurar correctamente los controles de privacidad y seguridad descritos abajo.
 
 ![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-green)
 ![Estado](https://img.shields.io/badge/Estado-Producción-blue)
@@ -22,8 +22,8 @@
 *   **Gestión de Perfil**: Edición de datos personales (Nombre, Teléfono) y cambio de contraseña.
 
 ### 🛠️ Rol: Técnico / Orientador
-*   **Dashboard de Gestión**: Vista dual para ver "Mis Casos Asignados" y la "Bolsa de Casos" pendientes.
-*   **Auto-asignación**: Capacidad de tomar casos de la bolsa general.
+*   **Dashboard de Gestión**: Vista de los casos asignados al orientador.
+*   **Asignación supervisada**: El administrador asigna cada caso para evitar una bolsa común entre centros.
 *   **Bitácora de Acciones**: Editor de texto enriquecido para registrar intervenciones (llamadas a padres, reuniones, medidas disciplinarias).
 *   **Comunicación Rápida**: Enlaces directos a WhatsApp para contactar con el estudiante si ha proporcionado teléfono.
 *   **Auditoría Completa**: Visualización del historial de cambios (Audit Logs) para ver quién modificó el caso y qué datos cambiaron.
@@ -71,8 +71,10 @@ Para enviar códigos de verificación (OTP) y notificaciones, necesitas un servi
 | `BREVO_USER` | Usuario SMTP de Brevo | `tu_user@smtp-brevo.com` |
 | `BREVO_API_KEY` | Clave SMTP generada | `xsmtp-....` |
 | `ADMIN_EMAIL` | Email para el login Admin | `director@escuela.com` |
-| `ADMIN_PASSWORD` | Contraseña del Admin | `Admin1234Secure` |
+| `ADMIN_PASSWORD` | Contraseña del Admin | Contraseña aleatoria y larga |
 | `SENDER_EMAIL` | Email verificado en Brevo (remitente) | `no-reply@escuela.com` |
+| `APP_ORIGIN` | URL HTTPS del centro para recuperación de contraseñas | `https://tu-centro.example` |
+| `PRIVATE_BLOB_READ_WRITE_TOKEN` | Credencial de una tienda Blob **privada** | Secreto de Vercel |
 
 5.  Haz clic en **Deploy**.
 
@@ -83,16 +85,31 @@ Una vez desplegado el proyecto (puede dar error la primera vez por falta de DB),
 2.  Haz clic en **Connect Store** y selecciona **Postgres**.
     *   Dale un nombre y selecciona la región más cercana.
     *   Vercel añadirá automáticamente las variables de entorno de la base de datos (`POSTGRES_URL`, etc.).
-3.  Haz clic en **Connect Store** nuevamente y selecciona **Blob**.
-    *   Esto se usará para subir las imágenes de evidencia.
-    *   Vercel añadirá la variable `BLOB_READ_WRITE_TOKEN`.
+3.  Crea un almacén **Blob privado** para las evidencias.
+    *   Configura su credencial en `PRIVATE_BLOB_READ_WRITE_TOKEN`.
+    *   Conserva por separado el token público anterior hasta finalizar la migración de evidencias.
 4.  Ve a la pestaña **Deployments**, busca el último deployment y haz clic en **Redeploy** (para que coja las nuevas variables de la DB).
 
 ### Paso 5: Inicialización
 Una vez que el proyecto esté activo (verde):
 
-1.  Abre tu navegador y visita: `https://TU-PROYECTO.vercel.app/api/setup`
-2.  Deberías ver un mensaje JSON confirmando que las tablas (`users`, `cases`, `otp_codes`, `case_audit_logs`) se han creado correctamente.
+1.  Accede como administrador con `ADMIN_EMAIL` y `ADMIN_PASSWORD`.
+2.  En la consola de ese navegador ejecuta `fetch('/api/setup', {method:'POST'}).then(r => r.json()).then(console.log)`.
+3.  Se actualizarán también las tablas de sesiones y evidencias.
+
+### Seguridad para centros educativos
+
+- Se exige iniciar sesión de nuevo: las sesiones usan cookies HttpOnly y se validan en el servidor.
+- Los estudiantes sólo consultan sus reportes. Los orientadores sólo acceden a casos asignados por el administrador; la bolsa común queda desactivada.
+- Los nuevos adjuntos se guardan en Blob privado y se sirven mediante `/api/evidence` con comprobación de permisos.
+- **Los enlaces antiguos de Blob público siguen siendo públicos.** Se deben migrar los archivos existentes y retirar las copias públicas tras verificar la migración y realizar una copia de seguridad.
+- Con acceso de lectura a la base de datos, `npm run audit:evidence` informa de cuántas evidencias públicas hay, sin mostrar nombres ni identificadores.
+- Con un respaldo verificado y tras preparar el nuevo almacén privado, se puede ejecutar `npm run migrate:evidence -- --audit`, después `CONFIRM_VERIFIED_BACKUP=YES npm run migrate:evidence -- --migrate`. La herramienta copia cada adjunto y comprueba su SHA-256 antes de actualizar las referencias; **no elimina los objetos públicos** en esta fase.
+- Sólo después de comprobar las evidencias desde la aplicación y conservar el respaldo, configure `LEGACY_PUBLIC_BLOB_READ_WRITE_TOKEN` y ejecute deliberadamente `CONFIRM_VERIFIED_BACKUP=YES npm run migrate:evidence -- --delete-public`. Este último paso **elimina las copias públicas**; no lo ejecutes sin revisión independiente ni durante horario escolar.
+- Ejecuta la migración desde un entorno de mantenimiento con credenciales de base de datos y permisos para ambos almacenes. No se realiza automáticamente al desplegar.
+- Requiere Node.js 22.12 o superior para compilar la versión actual de Vite.
+- Si los centros comparten una misma base de datos, es necesaria una revisión adicional de separación por centro; el administrador ve todos los casos de la instalación.
+- El centro debe validar las medidas de seguridad y protección de datos para menores; el repositorio no constituye una certificación RGPD.
 
 ¡Listo! Ya puedes acceder a la aplicación.
 
@@ -111,7 +128,7 @@ Una vez que el proyecto esté activo (verde):
 
 # 🛡️ Bullying Reporting Platform (SinBullying)
 
-**SinBullying** is a comprehensive, secure, and open-source web platform designed for educational centers to manage school bullying incidents. It facilitates communication between students and the counseling team, ensuring privacy and traceability for every case.
+**SinBullying** is an open-source school bullying reporting platform. Its privacy and security controls must be configured as described below.
 
 ![MIT License](https://img.shields.io/badge/License-MIT-green)
 ![Status](https://img.shields.io/badge/Status-Production-blue)
@@ -133,8 +150,8 @@ Una vez que el proyecto esté activo (verde):
 *   **Profile Management**: Edit personal data (Name, Phone) and change password.
 
 ### 🛠️ Role: Technician / Counselor
-*   **Management Dashboard**: Dual view to see "My Assigned Cases" and the "Case Pool" (pending).
-*   **Self-assignment**: Ability to pick cases from the general pool.
+*   **Management Dashboard**: View cases assigned to the counselor.
+*   **Supervised assignment**: Administrators assign cases; there is no cross-school shared pool.
 *   **Action Log**: Rich text editor to record interventions (calls to parents, meetings, disciplinary measures).
 *   **Rapid Communication**: Direct links to WhatsApp to contact the student if a phone number was provided.
 *   **Full Audit**: View change history (Audit Logs) to see who modified the case and what data changed.
@@ -182,8 +199,10 @@ To send verification codes (OTP) and notifications, you need an SMTP service. We
 | `BREVO_USER` | Brevo SMTP User | `your_user@smtp-brevo.com` |
 | `BREVO_API_KEY` | Generated SMTP Key | `xsmtp-....` |
 | `ADMIN_EMAIL` | Email for Admin login | `director@school.com` |
-| `ADMIN_PASSWORD` | Admin Password | `Admin1234Secure` |
+| `ADMIN_PASSWORD` | Admin Password | Long, random password |
 | `SENDER_EMAIL` | Verified email in Brevo (sender) | `no-reply@school.com` |
+| `APP_ORIGIN` | HTTPS origin for password reset links | `https://your-school.example` |
+| `PRIVATE_BLOB_READ_WRITE_TOKEN` | Credential for a **private** Blob store | Vercel secret |
 
 5.  Click **Deploy**.
 
@@ -194,16 +213,30 @@ Once the project is deployed (it might fail the first time due to missing DB), g
 2.  Click **Connect Store** and select **Postgres**.
     *   Give it a name and select the nearest region.
     *   Vercel will automatically add the database environment variables (`POSTGRES_URL`, etc.).
-3.  Click **Connect Store** again and select **Blob**.
-    *   This will be used to upload evidence images.
-    *   Vercel will add the `BLOB_READ_WRITE_TOKEN` variable.
+3.  Create a **private** Blob store for evidence uploads.
+    *   Configure its credential as `PRIVATE_BLOB_READ_WRITE_TOKEN`.
+    *   Keep the previous public-store credential until existing evidence has been migrated.
 4.  Go to the **Deployments** tab, find the latest deployment, and click **Redeploy** (to pick up the new DB variables).
 
 ### Step 5: Initialization
 Once the project is active (green):
 
-1.  Open your browser and visit: `https://YOUR-PROJECT.vercel.app/api/setup`
-2.  You should see a JSON message confirming that tables (`users`, `cases`, `otp_codes`, `case_audit_logs`) have been created correctly.
+1.  Sign in as the administrator.
+2.  Run `fetch('/api/setup', {method:'POST'}).then(r => r.json()).then(console.log)` in that browser's console.
+3.  The session and evidence tables will also be initialized.
+
+### Security notes
+
+- Users must sign in again. Server-side sessions use HttpOnly cookies.
+- Students see only their cases, while staff see only cases assigned by the administrator; the shared case pool is disabled.
+- New evidence is stored in private Blob storage, delivered via authenticated `/api/evidence` requests.
+- **Old public Blob URLs remain public** until evidence is migrated and the old objects are removed after verification and backup.
+- `npm run audit:evidence` counts legacy public evidence without printing any sensitive file or case details.
+- Following a verified backup and creation of the private store, run `npm run migrate:evidence -- --audit`, then `CONFIRM_VERIFIED_BACKUP=YES npm run migrate:evidence -- --migrate`. Each copied file is verified with SHA-256; public files are not deleted during this phase.
+- Only after reviewing the migrated evidence from the application and verifying backups, supply `LEGACY_PUBLIC_BLOB_READ_WRITE_TOKEN` and intentionally run `CONFIRM_VERIFIED_BACKUP=YES npm run migrate:evidence -- --delete-public` to remove old public objects. The deletion is irreversible without a backup.
+- Migration is a separate maintenance operation and is never performed automatically on deployment. Node.js 22.12+ is required for the current Vite build.
+- Shared databases require an additional school-isolation review. An administrator sees all cases in an installation.
+- Schools must independently assess security and child data protection requirements.
 
 All set! You can now access the application.
 

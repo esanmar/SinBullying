@@ -528,11 +528,14 @@ const App = () => {
   const [isInitializing, setIsInitializing] = useState(true);
 
   useEffect(() => {
-    const storedUser = getCurrentUser();
-    if (storedUser) {
-      setUser(storedUser);
-    }
-    setIsInitializing(false);
+    let mounted = true;
+    getCurrentUser().then(sessionUser => {
+      if (mounted) {
+        setUser(sessionUser);
+        setIsInitializing(false);
+      }
+    });
+    return () => { mounted = false; };
   }, []);
 
   const handleLogin = (u: User) => {
@@ -540,8 +543,12 @@ const App = () => {
   };
 
   const handleLogout = async () => {
-    await logout();
-    setUser(null);
+    try {
+      await logout();
+      setUser(null);
+    } catch {
+      alert('No se pudo cerrar la sesión. Vuelve a intentarlo.');
+    }
   };
 
   if (isInitializing) return <div className="h-screen flex items-center justify-center">Cargando...</div>;
