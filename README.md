@@ -6,6 +6,8 @@
 ![Estado](https://img.shields.io/badge/Estado-Producción-blue)
 ![Tech](https://img.shields.io/badge/Tech-React_Node_Postgres-indigo)
 
+**Licencia:** [MIT](LICENSE). Se permite reutilizar, adaptar y desplegar el código respetando el aviso de derechos de autor de la licencia.
+
 ---
 
 ## 🌟 Funcionalidades Implementadas
@@ -114,6 +116,8 @@ Una vez que el proyecto esté activo (verde):
 ![MIT License](https://img.shields.io/badge/License-MIT-green)
 ![Status](https://img.shields.io/badge/Status-Production-blue)
 ![Tech](https://img.shields.io/badge/Tech-React_Node_Postgres-indigo)
+
+**License:** [MIT](LICENSE). You may reuse, adapt and deploy the source code subject to the copyright notice in the license.
 
 ---
 
