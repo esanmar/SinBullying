@@ -110,6 +110,7 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
   // Form State
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState(''); // Only for register
   const [role, setRole] = useState<Role>('student');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -122,6 +123,7 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
       setError('');
       setSuccessMsg('');
       setPassword('');
+      setShowPassword(false);
       setName('');
       setAcceptedTerms(false);
   };
@@ -195,8 +197,8 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                         </h2>
                     </div>
                     <div className="flex space-x-2 shrink-0">
-                        <button onClick={() => setLanguage('es')} className={`px-2 py-1 text-xs rounded font-medium ${language === 'es' ? 'bg-white text-brand-600 shadow' : 'bg-brand-700 text-white/80 hover:bg-brand-500'}`}>ES</button>
-                        <button onClick={() => setLanguage('en')} className={`px-2 py-1 text-xs rounded font-medium ${language === 'en' ? 'bg-white text-brand-600 shadow' : 'bg-brand-700 text-white/80 hover:bg-brand-500'}`}>EN</button>
+                        <button type="button" onClick={() => setLanguage('es')} aria-label="Español" aria-pressed={language === 'es'} className={`px-2 py-1 text-xs rounded font-medium ${language === 'es' ? 'bg-white text-brand-600 shadow' : 'bg-brand-700 text-white/80 hover:bg-brand-500'}`}>ES</button>
+                        <button type="button" onClick={() => setLanguage('en')} aria-label="English" aria-pressed={language === 'en'} className={`px-2 py-1 text-xs rounded font-medium ${language === 'en' ? 'bg-white text-brand-600 shadow' : 'bg-brand-700 text-white/80 hover:bg-brand-500'}`}>EN</button>
                     </div>
                 </div>
 
@@ -297,7 +299,11 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
       {/* RIGHT COLUMN: AUTH FORM */}
       <div className="lg:w-5/12 bg-white flex flex-col items-center justify-center p-6 lg:p-12 order-1 lg:order-2 shadow-2xl z-20 overflow-y-auto">
         <div className="w-full max-w-md space-y-8">
-            <div className="text-center lg:hidden mb-8">
+            <div className="text-center lg:hidden mb-8 relative">
+                 <div className="absolute right-0 top-0 flex gap-1" aria-label="Language / Idioma">
+                     <button type="button" aria-label="Español" aria-pressed={language === 'es'} onClick={() => setLanguage('es')} className={`px-3 py-2 text-xs rounded-md font-semibold ${language === 'es' ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-700'}`}>ES</button>
+                     <button type="button" aria-label="English" aria-pressed={language === 'en'} onClick={() => setLanguage('en')} className={`px-3 py-2 text-xs rounded-md font-semibold ${language === 'en' ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-700'}`}>EN</button>
+                 </div>
                  <div className="mx-auto bg-brand-600 w-16 h-16 rounded-full flex items-center justify-center mb-4">
                     <Shield className="w-8 h-8 text-white" />
                  </div>
@@ -322,6 +328,7 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                             <div className="grid grid-cols-3 gap-2">
                             <button
                                 type="button"
+                                aria-pressed={role === 'student'}
                                 onClick={() => setRole('student')}
                                 className={`py-2 px-1 rounded-lg border-2 text-sm font-medium transition ${
                                 role === 'student' 
@@ -333,6 +340,7 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                             </button>
                             <button
                                 type="button"
+                                aria-pressed={role === 'technician'}
                                 onClick={() => setRole('technician')}
                                 className={`py-2 px-1 rounded-lg border-2 text-sm font-medium transition ${
                                 role === 'technician' 
@@ -344,6 +352,7 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                             </button>
                             <button
                                 type="button"
+                                aria-pressed={role === 'admin'}
                                 disabled={!isLogin} 
                                 onClick={() => setRole('admin')}
                                 className={`py-2 px-1 rounded-lg border-2 text-sm font-medium transition ${
@@ -360,9 +369,11 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
 
                     {!isLogin && !isForgotPassword && (
                         <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('name')}</label>
+                            <label htmlFor="auth-name" className="block text-sm font-medium text-gray-700 mb-1">{t('name')}</label>
                             <input 
+                                id="auth-name"
                                 type="text" required
+                                autoComplete="name"
                                 className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition"
                                 value={name} onChange={e => setName(e.target.value)}
                             />
@@ -370,10 +381,12 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                     )}
 
                     <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('email')}</label>
+                        <label htmlFor="auth-email" className="block text-sm font-medium text-gray-700 mb-1">{t('email')}</label>
                         <input 
+                        id="auth-email"
                         type="email" 
                         required
+                        autoComplete="email"
                         placeholder="nombre@ejemplo.com"
                         className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition"
                         value={email}
@@ -384,21 +397,27 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                     {!isForgotPassword && (
                         <div>
                             <div className="flex justify-between items-center mb-1">
-                                <label className="block text-sm font-medium text-gray-700">{t('password')}</label>
+                                <label htmlFor="auth-password" className="block text-sm font-medium text-gray-700">{t('password')}</label>
                                 {isLogin && (
                                     <button type="button" onClick={() => { setIsForgotPassword(true); resetForm(); }} className="text-xs text-brand-600 hover:underline">
                                         {t('forgotPass')}
                                     </button>
                                 )}
                             </div>
-                            <input 
-                            type="password" 
-                            required
-                            placeholder="••••••••"
-                            className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition"
-                            value={password}
-                            onChange={e => setPassword(e.target.value)}
-                            />
+                            <div className="relative">
+                                <input
+                                    id="auth-password"
+                                    type={showPassword ? 'text' : 'password'}
+                                    autoComplete={isLogin ? 'current-password' : 'new-password'}
+                                    required
+                                    className="w-full border border-gray-300 rounded-lg pl-4 pr-24 py-3 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition"
+                                    value={password}
+                                    onChange={e => setPassword(e.target.value)}
+                                />
+                                <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 focus-visible:ring-2 focus-visible:ring-brand-500">
+                                    {showPassword ? (language === 'es' ? 'Ocultar' : 'Hide') : (language === 'es' ? 'Mostrar' : 'Show')}
+                                </button>
+                            </div>
                         </div>
                     )}
 
@@ -421,8 +440,8 @@ const AuthScreen = ({ onLogin }: { onLogin: (u: User) => void }) => {
                         </div>
                     )}
                         
-                    {error && <div className="p-4 bg-red-50 text-red-700 text-sm rounded-lg border border-red-100 flex items-start"><AlertTriangle className="w-5 h-5 mr-2 shrink-0"/>{error}</div>}
-                    {successMsg && <div className="p-4 bg-green-50 text-green-700 text-sm rounded-lg border border-green-100 flex items-start"><CheckCircle className="w-5 h-5 mr-2 shrink-0"/>{successMsg}</div>}
+                    {error && <div role="alert" className="p-4 bg-red-50 text-red-700 text-sm rounded-lg border border-red-100 flex items-start"><AlertTriangle className="w-5 h-5 mr-2 shrink-0"/>{error}</div>}
+                    {successMsg && <div role="status" className="p-4 bg-green-50 text-green-700 text-sm rounded-lg border border-green-100 flex items-start"><CheckCircle className="w-5 h-5 mr-2 shrink-0"/>{successMsg}</div>}
 
                     <button 
                         type="submit" 
@@ -481,13 +500,14 @@ const DashboardLayout = ({ children, user, onLogout }: { children?: React.ReactN
                 {user.role === 'admin' ? t('roleAdmin') : user.role === 'technician' ? t('roleTechnician') : t('roleStudent')}
               </span>
               <div className="flex space-x-1 border-l pl-4 ml-2">
-                 <button onClick={() => setLanguage('es')} className={`px-2 py-1 text-xs rounded ${language === 'es' ? 'bg-brand-600 text-white' : 'text-gray-500'}`}>ES</button>
-                 <button onClick={() => setLanguage('en')} className={`px-2 py-1 text-xs rounded ${language === 'en' ? 'bg-brand-600 text-white' : 'text-gray-500'}`}>EN</button>
+                 <button onClick={() => setLanguage('es')} aria-label="Español" aria-pressed={language === 'es'} className={`px-2 py-1 text-xs rounded ${language === 'es' ? 'bg-brand-600 text-white' : 'text-gray-500'}`}>ES</button>
+                 <button onClick={() => setLanguage('en')} aria-label="English" aria-pressed={language === 'en'} className={`px-2 py-1 text-xs rounded ${language === 'en' ? 'bg-brand-600 text-white' : 'text-gray-500'}`}>EN</button>
               </div>
               <button 
                 onClick={onLogout}
                 className="p-2 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition"
                 title={t('logout')}
+                aria-label={t('logout')}
               >
                 <LogOut className="h-5 w-5" />
               </button>
