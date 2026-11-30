@@ -2,7 +2,7 @@ import { sql } from '@vercel/postgres';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
 import { createHash, randomBytes } from 'node:crypto';
-import { verifyRequestOrigin } from '../lib/security.js';
+import { ensureSecurityTables, verifyRequestOrigin } from '../lib/security.js';
 
 // Configuración del envío de recuperaciones por correo.
 const transporter = nodemailer.createTransport({
@@ -100,6 +100,8 @@ export default async function handler(req, res) {
             typeof newPassword !== 'string' || newPassword.length < 10 || newPassword.length > 128) {
             return res.status(400).json({ error: 'Datos incompletos' });
         }
+
+        await ensureSecurityTables();
 
         const resetTokenHash = createHash('sha256').update(token).digest('hex');
         const { rows } = await sql`
